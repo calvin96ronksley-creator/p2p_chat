@@ -194,8 +194,35 @@ export async function encodeHandshakeToken(payload: unknown): Promise<string> {
   return `AEGIS1J:${toBase64Url(jsonBytes)}`;
 }
 
+export function buildShareableQrUrl(
+  token: string,
+  kind: 'offer' | 'answer'
+): string {
+  const param = kind === 'offer' ? 'invite' : 'answer';
+  const base = `${window.location.origin}${window.location.pathname}`;
+  return `${base}#${param}=${encodeURIComponent(token)}`;
+}
+
+export function extractAegisToken(rawInput: string): string {
+  const trimmed = rawInput.trim();
+  if (trimmed.startsWith('AEGIS1Z:') || trimmed.startsWith('AEGIS1J:')) {
+    return trimmed;
+  }
+
+  // Try extracting from URL hash or query string (#invite=..., #answer=..., ?invite=...)
+  const match = trimmed.match(/(?:#|&|\?)(?:invite|answer)=([^&\s]+)/i);
+  if (match && match[1]) {
+    const decoded = decodeURIComponent(match[1]).trim();
+    if (decoded.startsWith('AEGIS1Z:') || decoded.startsWith('AEGIS1J:')) {
+      return decoded;
+    }
+  }
+
+  return trimmed;
+}
+
 export async function decodeHandshakeToken<T>(rawToken: string): Promise<T> {
-  const trimmed = rawToken.trim();
+  const trimmed = extractAegisToken(rawToken);
   if (trimmed.startsWith('AEGIS1Z:')) {
     const encoded = trimmed.slice('AEGIS1Z:'.length);
     const compressed = fromBase64Url(encoded);

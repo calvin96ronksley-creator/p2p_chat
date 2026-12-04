@@ -4,7 +4,9 @@ import { CryptoVaultView } from './components/CryptoVaultView';
 import { NetworkInspectorView } from './components/NetworkInspectorView';
 import { NodeSidebar } from './components/NodeSidebar';
 import { ProtocolLogView } from './components/ProtocolLogView';
+import { QrScannerModal } from './components/QrScannerModal';
 import { TopBar, type ActiveTab } from './components/TopBar';
+import { decodeHandshakeToken } from './crypto/e2ee';
 import { discoverPublicNetwork } from './network/ipDiscovery';
 import { P2PSessionManager } from './network/p2pSession';
 import type {
@@ -12,6 +14,7 @@ import type {
   ChatMessage,
   ConnectionPhase,
   DiscoveredNetworkInfo,
+  HandshakePacket,
   PeerContact,
   ProtocolEvent,
 } from './types/p2p';
@@ -62,6 +65,10 @@ export default function App() {
     'offer' | 'answer' | null
   >(null);
   const [receiveModalTrigger, setReceiveModalTrigger] = useState(0);
+  const [isScannerOpen, setIsScannerOpen] = useState(false);
+  const [qrInviteStatusNote, setQrInviteStatusNote] = useState<string | null>(
+    null
+  );
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [remoteTyping, setRemoteTyping] = useState(false);
@@ -185,10 +192,30 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [messages]);
 
+  const handleCreateQrInvite = async () => {
+    if (!sessionRef.current) return;
+    setActiveTab('chat');
+    setErrorMessage(null);
+    setQrInviteStatusNote(null);
+    setGeneratedToken('');
+    setGeneratedTokenKind(null);
+    try {
+      await sessionRef.current.createQrInvite();
+    } catch (err) {
+      setPhase('error');
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : 'QR-Einladung konnte nicht erstellt werden.'
+      );
+    }
+  };
+
   const handleConnectByIp = async (ip: string, port: number | null) => {
     if (!sessionRef.current) return;
     setActiveTab('chat');
     setErrorMessage(null);
+    setQrInviteStatusNote(null);
     setGeneratedToken('');
     setGeneratedTokenKind(null);
     try {
@@ -203,15 +230,64 @@ export default function App() {
     }
   };
 
+  const processScannedOrHashToken = useCallback(async (rawInput: string) => {
+    if (!sessionRef.current) return;
+    setActiveTab('chat');
+    setErrorMessage(null);
+    try {
+      const packet = await decodeHandshakeToken<HandshakePacket>(rawInput);
+      if (packet.kind === 'offer') {
+        await sessionRef.current.acceptOfferAndCreateAnswer(rawInput);
+        setQrInviteStatusNote(
+          `Einladung von „${packet.senderAlias || 'Peer'}“ geladen — zeige jetzt diesen Antwort-QR-Code zum Scannen.`
+        );
+      } else if (packet.kind === 'answer') {
+        await sessionRef.current.acceptRemoteAnswer(rawInput);
+        setQrInviteStatusNote(
+          `Antwort von „${packet.senderAlias || 'Peer'}“ erkannt — baue direkte P2P-Verbindung auf…`
+        );
+      }
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : 'QR-Code enthält keine gültige AEGIS-Einladung.'
+      );
+    }
+  }, []);
+
+  // Automatically process #invite=... or #answer=... when opened from a smartphone camera scan
+  useEffect(() => {
+    const consumeHash = () => {
+      const hash = window.location.hash;
+      if (!hash) return;
+      if (hash.startsWith('#invite=') || hash.startsWith('#answer=')) {
+        const fullHash = hash;
+        window.history.replaceState(
+          null,
+          '',
+          window.location.pathname + window.location.search
+        );
+        void processScannedOrHashToken(fullHash);
+      }
+    };
+
+    consumeHash();
+    window.addEventListener('hashchange', consumeHash);
+    return () => window.removeEventListener('hashchange', consumeHash);
+  }, [processScannedOrHashToken]);
+
   const handleAcceptOfferToken = async (token: string) => {
     if (!sessionRef.current) return;
     setErrorMessage(null);
+    setQrInviteStatusNote(null);
     await sessionRef.current.acceptOfferAndCreateAnswer(token);
   };
 
   const handleAcceptAnswerToken = async (token: string) => {
     if (!sessionRef.current) return;
     setErrorMessage(null);
+    setQrInviteStatusNote(null);
     await sessionRef.current.acceptRemoteAnswer(token);
   };
 
@@ -255,6 +331,7 @@ export default function App() {
       sessionRef.current?.disconnect();
       setGeneratedToken('');
       setGeneratedTokenKind(null);
+      setQrInviteStatusNote(null);
       setRemoteTyping(false);
     } else {
       setActiveTab('chat');
@@ -326,6 +403,8 @@ export default function App() {
           targetIpInput={targetIpInput}
           onTargetIpChange={setTargetIpInput}
           onConnectByIp={(ip, port) => void handleConnectByIp(ip, port)}
+          onCreateQrInvite={() => void handleCreateQrInvite()}
+          onOpenQrScanner={() => setIsScannerOpen(true)}
           onOpenReceiveToken={() => {
             setActiveTab('chat');
             setReceiveModalTrigger((n) => n + 1);
@@ -355,6 +434,9 @@ export default function App() {
               receiveModalTrigger={receiveModalTrigger}
               onAcceptOfferToken={handleAcceptOfferToken}
               onAcceptAnswerToken={handleAcceptAnswerToken}
+              onCreateQrInvite={() => void handleCreateQrInvite()}
+              onOpenQrScanner={() => setIsScannerOpen(true)}
+              qrInviteStatusNote={qrInviteStatusNote}
               messages={messages}
               onSendMessage={handleSendMessage}
               onSendFile={handleSendFile}
@@ -400,6 +482,15 @@ export default function App() {
           )}
         </main>
       </div>
+
+      <QrScannerModal
+        isOpen={isScannerOpen}
+        onClose={() => setIsScannerOpen(false)}
+        onDetected={(raw) => {
+          setIsScannerOpen(false);
+          void processScannedOrHashToken(raw);
+        }}
+      />
     </div>
   );
 }

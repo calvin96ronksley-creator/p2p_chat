@@ -12,12 +12,17 @@ import {
   Download,
   FileText,
   Flame,
+  Link2,
   Lock,
   Paperclip,
+  QrCode,
+  ScanLine,
   Send,
   ShieldCheck,
+  Smartphone,
   Terminal,
 } from 'lucide-react';
+import { buildShareableQrUrl } from '../crypto/e2ee';
 import type {
   ActivePeerStats,
   ChatMessage,
@@ -37,6 +42,9 @@ interface ChatWorkspaceProps {
   receiveModalTrigger: number;
   onAcceptOfferToken: (token: string) => Promise<void>;
   onAcceptAnswerToken: (token: string) => Promise<void>;
+  onCreateQrInvite: () => void;
+  onOpenQrScanner: () => void;
+  qrInviteStatusNote: string | null;
   messages: ChatMessage[];
   onSendMessage: (text: string, burnSeconds?: number) => Promise<void>;
   onSendFile: (file: File, burnSeconds?: number) => Promise<void>;
@@ -73,6 +81,9 @@ export function ChatWorkspace({
   receiveModalTrigger,
   onAcceptOfferToken,
   onAcceptAnswerToken,
+  onCreateQrInvite,
+  onOpenQrScanner,
+  qrInviteStatusNote,
   messages,
   onSendMessage,
   onSendFile,
@@ -88,6 +99,7 @@ export function ChatWorkspace({
   const [tokenError, setTokenError] = useState<string | null>(null);
   const [isApplyingToken, setIsApplyingToken] = useState(false);
   const [copiedToken, setCopiedToken] = useState(false);
+  const [copiedUrl, setCopiedUrl] = useState(false);
 
   const [draft, setDraft] = useState('');
   const [burnSeconds, setBurnSeconds] = useState<number>(0);
@@ -124,6 +136,22 @@ export function ChatWorkspace({
       await navigator.clipboard.writeText(generatedToken);
       setCopiedToken(true);
       window.setTimeout(() => setCopiedToken(false), 1800);
+    } catch {
+      // ignore
+    }
+  };
+
+  const shareableQrUrl =
+    generatedToken && generatedTokenKind
+      ? buildShareableQrUrl(generatedToken, generatedTokenKind)
+      : '';
+
+  const handleCopyShareUrl = async () => {
+    if (!shareableQrUrl) return;
+    try {
+      await navigator.clipboard.writeText(shareableQrUrl);
+      setCopiedUrl(true);
+      window.setTimeout(() => setCopiedUrl(false), 1800);
     } catch {
       // ignore
     }
@@ -540,6 +568,13 @@ export function ChatWorkspace({
           </div>
         )}
 
+        {qrInviteStatusNote && (
+          <div className="flex items-center gap-2.5 rounded-xl border border-emerald-400/35 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-200">
+            <Smartphone className="h-4 w-4 shrink-0 text-emerald-300" />
+            <span>{qrInviteStatusNote}</span>
+          </div>
+        )}
+
         {/* Two-column Serverless Handshake Workbench */}
         <div className="grid gap-6 lg:grid-cols-2">
           {/* Left Panel: Generated Outgoing Offer or Answer */}
@@ -548,72 +583,107 @@ export function ChatWorkspace({
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-base font-semibold text-white">
                   {generatedTokenKind === 'answer'
-                    ? '1. Dein Antwort-Code (an Initiator senden)'
+                    ? '1. Antwort-QR-Code für Initiator'
                     : generatedTokenKind === 'offer'
-                      ? '1. Dein Einladungs-Code für Ziel-IP'
-                      : '1. Direkt-IP Handshake starten'}
+                      ? '1. Smartphone-Einladung per QR-Code'
+                      : '1. Direkt-IP oder QR-Einladung starten'}
                 </h2>
                 {generatedTokenKind && (
                   <span className="font-mono text-xs text-cyan-300">
-                    {generatedTokenKind === 'offer' ? 'OFFER' : 'ANSWER'}
+                    {generatedTokenKind === 'offer' ? 'INVITE' : 'ANSWER'}
                   </span>
                 )}
               </div>
 
               {!generatedToken ? (
-                <div className="mt-4 space-y-3 text-sm leading-relaxed text-slate-400">
+                <div className="mt-4 space-y-4 text-sm leading-relaxed text-slate-400">
                   <p>
-                    Gib links die{' '}
+                    Gib links eine{' '}
                     <span className="font-medium text-slate-200">
                       Public IP
                     </span>{' '}
-                    deines Gesprächspartners ein und klicke auf{' '}
+                    ein oder erstelle direkt einen{' '}
                     <span className="font-medium text-cyan-300">
-                      Direkt verbinden
+                      Smartphone-QR-Code
                     </span>
-                    .
+                    . Beim Scannen mit der Handy-Kamera öffnet sich die App
+                    automatisch mit der verschlüsselten Einladung.
                   </p>
-                  <p>
-                    Bei einem offenen zweiten Browser-Tab auf demselben Gerät
-                    verbinden sich beide Seiten automatisch per WebRTC. Über
-                    verschiedene Netzwerke tauschst du einmalig den erzeugten
-                    Handshake-Code oder QR-Code aus — ganz ohne Chat-Server.
-                  </p>
+                  <button
+                    type="button"
+                    disabled={phase === 'gathering' || phase === 'connecting'}
+                    onClick={onCreateQrInvite}
+                    className="inline-flex items-center gap-2 rounded-lg bg-cyan-400 px-4 py-2.5 text-sm font-semibold text-[#05080E] transition-all duration-150 hover:bg-cyan-300 neon-glow-cyan disabled:opacity-40"
+                  >
+                    <QrCode className="h-4 w-4" />
+                    <span>
+                      {phase === 'gathering'
+                        ? 'Erstelle QR-Einladung…'
+                        : 'QR-Code zum Einladen erzeugen'}
+                    </span>
+                  </button>
                 </div>
               ) : (
                 <div className="mt-4 space-y-4">
-                  <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-start">
-                    <QrCodeView value={generatedToken} size={148} />
-                    <div className="min-w-0 flex-1 space-y-2.5">
+                  <div className="flex flex-col items-center gap-5 sm:flex-row sm:items-start">
+                    <QrCodeView
+                      value={shareableQrUrl}
+                      size={204}
+                      caption={
+                        generatedTokenKind === 'offer'
+                          ? 'Mit Smartphone-Kamera scannen'
+                          : 'Vom Initiator scannen lassen'
+                      }
+                    />
+                    <div className="min-w-0 flex-1 space-y-3">
                       <p className="text-xs leading-relaxed text-slate-300">
                         {generatedTokenKind === 'offer'
-                          ? 'Sende diesen verschlüsselten Einladungs-Code an den Ziel-Peer und füge rechts seinen Antwort-Code ein.'
-                          : 'Sende diesen Antwort-Code zurück an den Initiator. Die direkte P2P-Verbindung startet danach sofort.'}
+                          ? 'Scanne diesen QR-Code mit der Smartphone-Kamera. Das Smartphone öffnet automatisch diese App und zeigt danach seinen Antwort-QR-Code.'
+                          : 'Lasse den Initiator diesen Antwort-QR-Code scannen (oder sende ihm den Link/Code). Danach startet der direkte P2P-Chat.'}
                       </p>
                       <textarea
                         readOnly
-                        rows={4}
+                        rows={3}
                         value={generatedToken}
                         aria-label="Generierter Handshake-Code"
                         className="w-full resize-none rounded-lg border border-white/10 bg-[#06090F] p-2.5 font-mono text-xs text-cyan-200 focus:outline-none"
                       />
-                      <button
-                        type="button"
-                        onClick={handleCopyToken}
-                        className="inline-flex items-center gap-2 rounded-lg border border-cyan-400/40 bg-cyan-400/10 px-3.5 py-2 text-xs font-semibold text-cyan-200 transition-colors hover:bg-cyan-400/20"
-                      >
-                        {copiedToken ? (
-                          <>
-                            <Check className="h-3.5 w-3.5 text-emerald-400" />
-                            <span>Code kopiert</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="h-3.5 w-3.5" />
-                            <span>Code kopieren</span>
-                          </>
-                        )}
-                      </button>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={handleCopyShareUrl}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/40 bg-cyan-400/10 px-3 py-2 text-xs font-semibold text-cyan-200 transition-colors hover:bg-cyan-400/20"
+                        >
+                          {copiedUrl ? (
+                            <>
+                              <Check className="h-3.5 w-3.5 text-emerald-400" />
+                              <span>Link kopiert</span>
+                            </>
+                          ) : (
+                            <>
+                              <Link2 className="h-3.5 w-3.5" />
+                              <span>Einladungs-Link</span>
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleCopyToken}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-[#0E1523] px-3 py-2 text-xs font-medium text-slate-200 transition-colors hover:border-cyan-400/40 hover:text-cyan-200"
+                        >
+                          {copiedToken ? (
+                            <>
+                              <Check className="h-3.5 w-3.5 text-emerald-400" />
+                              <span>Code kopiert</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3.5 w-3.5" />
+                              <span>Code kopieren</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -629,18 +699,29 @@ export function ChatWorkspace({
             </div>
           </div>
 
-          {/* Right Panel: Incoming Token Acceptor */}
+          {/* Right Panel: Incoming Token Acceptor + Camera Scanner */}
           <div className="flex flex-col justify-between rounded-xl border border-white/10 bg-[#0B101B] p-6">
             <div>
-              <h2 className="text-base font-semibold text-white">
-                {phase === 'awaiting_answer' && generatedTokenKind === 'offer'
-                  ? '2. Antwort-Code des Peers einfügen'
-                  : '2. Code von Peer annehmen'}
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-base font-semibold text-white">
+                  {phase === 'awaiting_answer' &&
+                  generatedTokenKind === 'offer'
+                    ? '2. Antwort-QR-Code des Smartphones scannen'
+                    : '2. Einladung scannen oder einfügen'}
+                </h2>
+                <button
+                  type="button"
+                  onClick={onOpenQrScanner}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/40 bg-cyan-400/10 px-3 py-1.5 text-xs font-semibold text-cyan-200 transition-colors hover:bg-cyan-400/20 whitespace-nowrap"
+                >
+                  <ScanLine className="h-3.5 w-3.5" />
+                  <span>Kamera-Scanner</span>
+                </button>
+              </div>
               <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
                 {phase === 'awaiting_answer' && generatedTokenKind === 'offer'
-                  ? 'Sobald dein Peer deinen Einladungs-Code bestätigt hat, füge hier seinen Antwort-Code ein.'
-                  : 'Du hast einen AEGIS1-Einladungs-Code von einem Peer erhalten? Füge ihn hier ein, um deinen Antwort-Code zu erzeugen.'}
+                  ? 'Scanne den Antwort-QR-Code vom Smartphone mit deiner Kamera oder füge den erhaltenen Link/Code hier ein.'
+                  : 'Scanne einen QR-Code direkt in der App oder füge einen erhaltenen Einladungs-Link bzw. AEGIS1-Code ein.'}
               </p>
 
               <form onSubmit={handleApplyToken} className="mt-4 space-y-3">
@@ -652,7 +733,7 @@ export function ChatWorkspace({
                     setPasteToken(e.target.value);
                     if (tokenError) setTokenError(null);
                   }}
-                  placeholder="AEGIS1Z:…"
+                  placeholder="AEGIS1Z:… oder https://…/#invite=…"
                   className="w-full resize-none rounded-lg border border-white/12 bg-[#06090F] p-3 font-mono text-xs text-slate-100 placeholder:text-slate-600 focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400/50"
                 />
                 {tokenError && (

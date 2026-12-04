@@ -3,7 +3,9 @@ import {
   ArrowRight,
   Check,
   Copy,
+  QrCode,
   RefreshCw,
+  ScanLine,
   ShieldCheck,
   Trash2,
   UserPlus,
@@ -24,6 +26,8 @@ interface NodeSidebarProps {
   targetIpInput: string;
   onTargetIpChange: (val: string) => void;
   onConnectByIp: (ip: string, port: number | null) => void;
+  onCreateQrInvite: () => void;
+  onOpenQrScanner: () => void;
   onOpenReceiveToken: () => void;
   phase: ConnectionPhase;
   contacts: PeerContact[];
@@ -41,6 +45,8 @@ export function NodeSidebar({
   targetIpInput,
   onTargetIpChange,
   onConnectByIp,
+  onCreateQrInvite,
+  onOpenQrScanner,
   onOpenReceiveToken,
   phase,
   contacts,
@@ -234,10 +240,31 @@ export function NodeSidebar({
           </button>
         </form>
 
+        <div className="mt-2.5 grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={onCreateQrInvite}
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-cyan-400/35 bg-cyan-400/10 px-3 py-2 text-xs font-medium text-cyan-200 transition-colors hover:bg-cyan-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 disabled:opacity-40 whitespace-nowrap"
+          >
+            <QrCode className="h-3.5 w-3.5" />
+            <span>QR-Einladung</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenQrScanner}
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/12 bg-[#0E1523] px-3 py-2 text-xs font-medium text-slate-200 transition-colors hover:border-cyan-400/40 hover:text-cyan-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 whitespace-nowrap"
+          >
+            <ScanLine className="h-3.5 w-3.5" />
+            <span>QR scannen</span>
+          </button>
+        </div>
+
         <button
           type="button"
           onClick={onOpenReceiveToken}
-          className="mt-2.5 w-full rounded-lg border border-white/10 bg-transparent px-4 py-2 text-xs font-medium text-slate-300 transition-colors hover:border-cyan-400/40 hover:text-cyan-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 whitespace-nowrap"
+          className="mt-2 w-full rounded-lg border border-white/10 bg-transparent px-4 py-2 text-xs font-medium text-slate-300 transition-colors hover:border-cyan-400/40 hover:text-cyan-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 whitespace-nowrap"
         >
           Einladungs-Code einfügen
         </button>

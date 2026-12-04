@@ -189,6 +189,22 @@ export class P2PSessionManager {
     };
   }
 
+  public async createQrInvite(): Promise<string> {
+    this.cleanupConnectionOnly();
+    this.callbacks.onPhaseChange('gathering');
+
+    this.remoteIp = 'QR-Einladung';
+    this.remotePort = null;
+
+    this.localKeys = await generateEcdhKeyBundle();
+    this.logEvent('ECDH', 'Ephemeres P-256 Schlüsselpaar für QR-Einladung generiert');
+
+    const token = await this.createDirectIpOffer('QR-Peer', null);
+    this.callbacks.onPhaseChange('awaiting_answer');
+    this.callbacks.onTokenReady(token, 'offer');
+    return token;
+  }
+
   public async connectByPublicIp(
     targetIpInput: string,
     optionalPort: number | null
@@ -295,6 +311,11 @@ export class P2PSessionManager {
       );
     }
 
+    // Deduplicate & keep QR tokens compact by omitting redundant mDNS .local candidates
+    // when public srflx or direct IPv4/IPv6 host candidates are present.
+    const nonMdns = gatheredCandidates.filter((c) => !c.includes('.local '));
+    const compactCandidates = nonMdns.length > 0 ? nonMdns.slice(0, 6) : gatheredCandidates.slice(0, 6);
+
     const packet: HandshakePacket = {
       v: 1,
       kind: 'offer',
@@ -304,7 +325,7 @@ export class P2PSessionManager {
       targetPublicIp: targetPort ? `${targetIp}:${targetPort}` : targetIp,
       ecdhPublicJwk: this.localKeys.publicJwk,
       sdp: pc.localDescription?.sdp ?? offer.sdp ?? '',
-      candidates: gatheredCandidates,
+      candidates: compactCandidates,
       createdAt: Date.now(),
     };
 
@@ -373,6 +394,9 @@ export class P2PSessionManager {
     const gatheredCandidates: string[] = [];
     await this.waitForIceGathering(pc, gatheredCandidates, 2200);
 
+    const nonMdns = gatheredCandidates.filter((c) => !c.includes('.local '));
+    const compactCandidates = nonMdns.length > 0 ? nonMdns.slice(0, 6) : gatheredCandidates.slice(0, 6);
+
     const answerPacket: HandshakePacket = {
       v: 1,
       kind: 'answer',
@@ -382,7 +406,7 @@ export class P2PSessionManager {
       targetPublicIp: packet.senderPublicIp,
       ecdhPublicJwk: this.localKeys.publicJwk,
       sdp: pc.localDescription?.sdp ?? answer.sdp ?? '',
-      candidates: gatheredCandidates,
+      candidates: compactCandidates,
       createdAt: Date.now(),
     };
 
