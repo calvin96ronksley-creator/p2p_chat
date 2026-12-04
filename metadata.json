@@ -1,0 +1,6 @@
+{
+  "name": "AEGIS Direct — Verschlüsselter P2P-Chat",
+  "description": "Serverloser, Ende-zu-Ende-verschlüsselter Peer-to-Peer-Chat mit direkter Public-IP-Verbindung über WebRTC und WebCrypto AES-256-GCM.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
